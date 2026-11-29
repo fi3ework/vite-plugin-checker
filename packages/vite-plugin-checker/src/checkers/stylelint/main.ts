@@ -39,7 +39,7 @@ const createDiagnostic: CreateDiagnostic<'stylelint'> = (pluginConfig) => {
     config: async ({ enableTerminal }) => {
       terminal = enableTerminal
     },
-    async configureServer({ root, watch }) {
+    async configureServer({ root, watch, resolveAliasPaths }) {
       if (!pluginConfig.stylelint) return
 
       const translatedOptions = await translateOptions(
@@ -124,18 +124,24 @@ const createDiagnostic: CreateDiagnostic<'stylelint'> = (pluginConfig) => {
       dispatchDiagnostics()
 
       // watch lint
-      let watchTarget: string | string[] = root
+      const watchTargets: string[] = []
       if (pluginConfig.stylelint.watchPath) {
-        if (Array.isArray(pluginConfig.stylelint.watchPath)) {
-          watchTarget = pluginConfig.stylelint.watchPath.map((p) =>
-            path.resolve(root, p),
-          )
+        const wp = pluginConfig.stylelint.watchPath
+        if (Array.isArray(wp)) {
+          watchTargets.push(...wp.map((p) => path.resolve(root, p)))
         } else {
-          watchTarget = path.resolve(root, pluginConfig.stylelint.watchPath)
+          watchTargets.push(path.resolve(root, wp))
+        }
+      } else {
+        watchTargets.push(root)
+      }
+      if (resolveAliasPaths?.length) {
+        for (const p of resolveAliasPaths) {
+          if (!watchTargets.includes(p)) watchTargets.push(p)
         }
       }
 
-      watchLintTargets(watchTarget, {
+      watchLintTargets(watchTargets, {
         root,
         watch,
         ignored: createIgnore(root, translatedOptions.files),

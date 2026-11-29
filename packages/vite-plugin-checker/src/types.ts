@@ -389,6 +389,8 @@ export interface ConfigureServerAction extends AbstractAction {
   payload: {
     root: string
     watch?: LintWatchOptions
+    /** Absolute paths from Vite `resolve.alias` replacements outside `root`. */
+    resolveAliasPaths?: string[]
   }
 }
 
