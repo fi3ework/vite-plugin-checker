@@ -512,7 +512,7 @@ function withCwdBinPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export default checker
 
 function extractAliasPaths(config: ResolvedConfig, root: string): string[] {
-  const alias = config.resolve.alias
+  const alias = config.resolve?.alias
   if (!Array.isArray(alias)) return []
 
   const seen = new Set<string>()
