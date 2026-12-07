@@ -100,7 +100,7 @@ importers:
     dependencies:
       '@babel/code-frame':
         specifier: ^8.0.0
-        version: 8.0.6
+        version: 8.1.5
       chokidar:
         specifier: ^6.0.0
         version: 6.0.0
@@ -928,8 +928,8 @@ packages:
     resolution: {integrity: sha512-+3RUs4gm83CAuBmQZO3oSSc6dCywiOpb83W7NTKW+Ex6dIAfHp/XtUFMmsPU33OsT+2sZ/SpCNQwvDAOdPBprw==}
     engines: {node: '>= 14.0.0'}
 
-  '@babel/code-frame@8.0.6':
-    resolution: {integrity: sha512-uMHhvmDmwFiLuiozaoRYTZHqMFuu3fem/X9JY78lohAuLoh8LSGGC8JqUzo2cVuBsBxkjMZNk56CE7ock8Xxkw==}
+  '@babel/code-frame@8.1.5':
+    resolution: {integrity: sha512-17l1zOyhEd2QopJWkvr3vhg0r5ocqchm3vGfSYx2ehswZe3TWPwggvv/5YymwNWi5ZXwq/9R/PisbCtQDY9v+A==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
   '@babel/helper-string-parser@7.29.17':
@@ -940,8 +940,8 @@ packages:
     resolution: {integrity: sha512-AG+olLB+teKhkQ2WYJeaZqJwNLjtWTz1waQIP/tEYITzVzpdHLP7IXx2c/bH2JTsNCgvWlkqdCv91xcb8lul8Q==}
     engines: {node: '>=6.9.0'}
 
-  '@babel/helper-validator-identifier@8.0.6':
-    resolution: {integrity: sha512-HYx0YmuchRxRSpnjvcNffnPS8DCauKNmnumIuHG3jnQAVewRA7kfJGwF13ayEpSZs7s4R/oBH4eppuXcAQd5JQ==}
+  '@babel/helper-validator-identifier@8.1.5':
+    resolution: {integrity: sha512-NRlPW1cWEuh3BRjDsro0vFFjKyqRKP4Xkan1CDcYu5igr4mXgnQ3xjWRTBl7gXyEX3UUvZl1MBbPPdqsTvPflg==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
   '@babel/parser@7.29.17':
@@ -4510,16 +4510,16 @@ snapshots:
     dependencies:
       '@algolia/client-common': 5.65.0
 
-  '@babel/code-frame@8.0.6':
+  '@babel/code-frame@8.1.5':
     dependencies:
-      '@babel/helper-validator-identifier': 8.0.6
+      '@babel/helper-validator-identifier': 8.1.5
       js-tokens: 10.0.2
 
   '@babel/helper-string-parser@7.29.17': {}
 
   '@babel/helper-validator-identifier@7.29.17': {}
 
-  '@babel/helper-validator-identifier@8.0.6': {}
+  '@babel/helper-validator-identifier@8.1.5': {}
 
   '@babel/parser@7.29.17':
     dependencies:
