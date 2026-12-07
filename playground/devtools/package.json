@@ -8,7 +8,7 @@
     "dev": "vite"
   },
   "devDependencies": {
-    "@vitejs/devtools": "^0.8.2",
+    "@vitejs/devtools": "^0.9.0",
     "typescript": "^5.8.3",
     "vite": "^8.0.9",
     "vite-plugin-checker": "workspace:*"
