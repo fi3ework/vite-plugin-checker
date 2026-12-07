@@ -47,7 +47,7 @@
   "devDependencies": {
     "@sveltejs/sv-utils": "^1.1.0",
     "@types/picomatch": "^4.0.3",
-    "@vitejs/devtools-kit": "^0.8.2",
+    "@vitejs/devtools-kit": "^0.9.0",
     "@vue/language-core": "~3.3.0",
     "meow": "^14.0.0",
     "modern-tar": "^0.8.0",
