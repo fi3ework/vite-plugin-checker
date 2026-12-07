@@ -197,7 +197,11 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
     hub = shared
   }
 
-  const startWorkers = (root: string, watch: LintWatchOptions | undefined) => {
+  const startWorkers = (
+    root: string,
+    watch: LintWatchOptions | undefined,
+    resolveAliasPaths?: string[],
+  ) => {
     const context = { root, editorUrl }
     const { store } = hub
 
@@ -238,7 +242,7 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
         logger?.error(colorize('red', `[${label}] ${error.stack ?? error}`))
       })
 
-      checker.serve.configureServer({ root, watch })
+      checker.serve.configureServer({ root, watch, resolveAliasPaths })
       store.setStatus(id, 'checking')
     }
   }
@@ -420,9 +424,11 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
 
       if (!workersConfigured) {
         workersConfigured = true
+        const root = userConfig.root || server.config.root
         startWorkers(
-          userConfig.root || server.config.root,
+          root,
           toLintWatchOptions(server.config.server?.watch),
+          extractAliasPaths(server.config, root),
         )
       }
 
@@ -504,6 +510,22 @@ function withCwdBinPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 export default checker
+
+function extractAliasPaths(config: ResolvedConfig, root: string): string[] {
+  const alias = config.resolve?.alias
+  if (!Array.isArray(alias)) return []
+
+  const seen = new Set<string>()
+  for (const entry of alias) {
+    if (typeof entry.replacement !== 'string') continue
+    const abs = path.isAbsolute(entry.replacement)
+      ? entry.replacement
+      : path.resolve(root, entry.replacement)
+    if (!path.relative(root, abs).startsWith('..')) continue
+    seen.add(abs)
+  }
+  return [...seen]
+}
 
 function toLintWatchOptions(
   watch: ServerWatchOptions | null | undefined,

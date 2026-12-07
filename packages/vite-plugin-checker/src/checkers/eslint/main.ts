@@ -115,7 +115,7 @@ const createDiagnostic: CreateDiagnostic<'eslint'> = (pluginConfig) => {
     config: async ({ enableTerminal }) => {
       terminal = enableTerminal
     },
-    async configureServer({ root, watch }) {
+    async configureServer({ root, watch, resolveAliasPaths }) {
       if (!pluginConfig.eslint) return
 
       const majorVersion = getEslintMajorVersion()
@@ -243,18 +243,24 @@ const createDiagnostic: CreateDiagnostic<'eslint'> = (pluginConfig) => {
       dispatchDiagnostics()
 
       // watch lint
-      let watchTarget: string | string[] = root
+      const watchTargets: string[] = []
       if (pluginConfig.eslint.watchPath) {
-        if (Array.isArray(pluginConfig.eslint.watchPath)) {
-          watchTarget = pluginConfig.eslint.watchPath.map((p) =>
-            path.resolve(root, p),
-          )
+        const wp = pluginConfig.eslint.watchPath
+        if (Array.isArray(wp)) {
+          watchTargets.push(...wp.map((p) => path.resolve(root, p)))
         } else {
-          watchTarget = path.resolve(root, pluginConfig.eslint.watchPath)
+          watchTargets.push(path.resolve(root, wp))
+        }
+      } else {
+        watchTargets.push(root)
+      }
+      if (resolveAliasPaths?.length) {
+        for (const p of resolveAliasPaths) {
+          if (!watchTargets.includes(p)) watchTargets.push(p)
         }
       }
 
-      watchLintTargets(watchTarget, {
+      watchLintTargets(watchTargets, {
         root,
         watch,
         ignored: createIgnore(root, files),
