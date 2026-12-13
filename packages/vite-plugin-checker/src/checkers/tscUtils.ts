@@ -51,6 +51,16 @@ export function resolveBuildMode(
   return buildMode ?? (!!configFile && isSolutionTsconfig(configFile))
 }
 
+// Resolve symlinks in the directory part, so a config file that does not exist
+// yet still lands next to the real cwd.
+function realpathOr(p: string): string {
+  try {
+    return path.join(fs.realpathSync(path.dirname(p)), path.basename(p))
+  } catch {
+    return p
+  }
+}
+
 export function getTscBuildArgs(
   options: Exclude<TscConfig, boolean>,
   cwd: string,
@@ -64,7 +74,12 @@ export function getTscBuildArgs(
   if (!options.root && !options.tsconfigPath) return args
 
   const configFile = foundConfigFile ?? path.resolve(root, tsconfigPath)
-  const projectPath = path.relative(cwd, configFile)
+  // tsc runs with `cwd`, and the OS resolves a symlinked cwd to its target
+  // before tsc applies any `..`, so compute the path from the real directory.
+  const projectPath = path.relative(
+    fs.realpathSync(cwd),
+    realpathOr(configFile),
+  )
 
   // `tsc -b` takes the project as a positional argument and rejects `-p`.
   return buildMode ? [...args, projectPath] : [...args, '-p', projectPath]

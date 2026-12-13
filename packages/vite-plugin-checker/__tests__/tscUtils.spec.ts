@@ -165,6 +165,18 @@ describe('getTscBuildArgs', () => {
     expect(getTscBuildArgs({ buildMode: false }, src)).toEqual(['--noEmit'])
   })
 
+  it('computes the project path from the real directory of a symlinked cwd', () => {
+    const deep = path.join(tmp, 'shared', 'deep')
+    fs.mkdirSync(deep, { recursive: true })
+    const link = path.join(tmp, 'link')
+    fs.symlinkSync(deep, link, 'dir')
+    // tsc is spawned with `cwd: link`; the OS resolves it to `shared/deep`,
+    // so `..` must be applied to the real path, not to the link's parent.
+    expect(
+      getTscBuildArgs({ tsconfigPath: 'tsconfig.app.json', root: tmp }, link),
+    ).toEqual(['--noEmit', '-p', path.join('..', '..', 'tsconfig.app.json')])
+  })
+
   it('passes through a tsconfigPath that does not exist', () => {
     expect(getTscBuildArgs({ tsconfigPath: 'missing.json' }, src)).toEqual([
       '--noEmit',
