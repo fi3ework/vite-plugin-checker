@@ -409,8 +409,8 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
       // wait for checker states while avoiding blocking the build from continuing in parallel
       checkerPromise = Promise.all(spawnedCheckers).then((exitCodes) => {
         const exitCode = exitCodes.find((code) => code !== 0) ?? 0
-        // do not exit the process if run `vite build --watch`
-        if (exitCode !== 0 && !buildWatch) {
+        // Report-only and watch builds keep the diagnostics without exiting.
+        if (exitCode !== 0 && enableBuild === true && !buildWatch) {
           process.exit(exitCode)
         }
       })

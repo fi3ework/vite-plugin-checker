@@ -316,10 +316,11 @@ export interface SharedConfig {
    */
   terminal: boolean
   /**
-   * Enable checking in build mode
+   * Run checkers during builds. Use `"warn"` to print diagnostics without
+   * failing the Vite build when a checker exits with a non-zero code.
    * @defaultValue `true`
    */
-  enableBuild: boolean
+  enableBuild: boolean | 'warn'
   /**
    * Directory the checkers run from. Defaults to the Vite root.
    */
