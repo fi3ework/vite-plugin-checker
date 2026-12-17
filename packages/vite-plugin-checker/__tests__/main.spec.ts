@@ -754,6 +754,7 @@ describe('configureServer', () => {
 
     expect(configureServerMock).toHaveBeenCalledWith({
       root: '/project',
+      resolveAliasPaths: [],
       watch: { usePolling: true, interval: 100, binaryInterval: 300 },
     })
   })
