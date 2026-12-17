@@ -48,7 +48,7 @@ const createDiagnostic: CreateDiagnostic<'biome'> = (pluginConfig) => {
     config: async ({ enableTerminal }) => {
       terminal = enableTerminal
     },
-    async configureServer({ root, watch }) {
+    async configureServer({ root, watch, resolveAliasPaths }) {
       if (!biomeConfig) return
 
       const args = getBiomeDevArgs(flags)
@@ -125,16 +125,24 @@ const createDiagnostic: CreateDiagnostic<'biome'> = (pluginConfig) => {
       dispatchDiagnostics()
 
       // watch lint
-      let watchTarget: string | string[] = root
+      const watchTargets: string[] = []
       if (typeof biomeConfig === 'object' && biomeConfig.watchPath) {
-        if (Array.isArray(biomeConfig.watchPath)) {
-          watchTarget = biomeConfig.watchPath.map((p) => path.resolve(root, p))
+        const wp = biomeConfig.watchPath
+        if (Array.isArray(wp)) {
+          watchTargets.push(...wp.map((p) => path.resolve(root, p)))
         } else {
-          watchTarget = path.resolve(root, biomeConfig.watchPath)
+          watchTargets.push(path.resolve(root, wp))
+        }
+      } else {
+        watchTargets.push(root)
+      }
+      if (resolveAliasPaths?.length) {
+        for (const p of resolveAliasPaths) {
+          if (!watchTargets.includes(p)) watchTargets.push(p)
         }
       }
 
-      watchLintTargets(watchTarget, {
+      watchLintTargets(watchTargets, {
         root,
         watch,
         onChange: (absPath) => scheduler.schedule(absPath),

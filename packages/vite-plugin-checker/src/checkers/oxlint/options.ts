@@ -12,10 +12,18 @@ export interface ResolvedOptions {
 export function resolveOptions(
   root: string,
   config: Exclude<OxlintConfig, false>,
+  resolveAliasPaths?: string[],
 ): ResolvedOptions {
   const options = config === true ? { lintCommand: 'oxlint' } : config
+  const watchTarget = resolveWatchTarget(root, options.watchPath)
+  const targets = Array.isArray(watchTarget) ? watchTarget : [watchTarget]
+  if (resolveAliasPaths?.length) {
+    for (const p of resolveAliasPaths) {
+      if (!targets.includes(p)) targets.push(p)
+    }
+  }
   return {
-    watchTarget: resolveWatchTarget(root, options.watchPath),
+    watchTarget: targets,
     logLevel: options.dev?.logLevel?.map((l) => mapSeverity(l)) ?? [
       DiagnosticLevel.Warning,
       DiagnosticLevel.Error,
