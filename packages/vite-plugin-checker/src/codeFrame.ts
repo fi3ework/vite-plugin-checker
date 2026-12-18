@@ -1,9 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
 
-import { codeFrameColumns } from '@babel/code-frame'
-
-import { supportsTerminalColors } from './colors.js'
+import { colorize } from './colors.js'
 import type { Snippet } from './protocol.js'
 
 interface Position {
@@ -16,8 +14,68 @@ export interface SourceLocation {
   end?: Position | undefined
 }
 
-function toZeroBasedPosition({ line, column }: Position): Position {
-  return { line, column: column ? column - 1 : undefined }
+const NEWLINE = /\r\n|[\n\r\u2028\u2029]/
+const FRAME_LINES_ABOVE = 2
+const FRAME_LINES_BELOW = 3
+
+type FrameMarker = true | [column: number, length: number]
+
+function getMarkerLines(
+  location: SourceLocation,
+  lines: string[],
+): { start: number; end: number; markerLines: Map<number, FrameMarker> } {
+  const startLine = location.start.line
+  const startCol = location.start.column ? location.start.column - 1 : undefined
+  const hasValidEnd =
+    location.end !== undefined &&
+    location.end.line > 0 &&
+    location.end.line >= startLine
+  const endLine = hasValidEnd ? location.end!.line : startLine
+  const endCol = hasValidEnd
+    ? location.end!.column
+      ? location.end!.column - 1
+      : undefined
+    : startCol
+
+  const start =
+    startLine > 0 ? Math.max(startLine - (FRAME_LINES_ABOVE + 1), 0) : 0
+  const end =
+    endLine > 0
+      ? Math.min(lines.length, endLine + FRAME_LINES_BELOW)
+      : lines.length
+
+  const markerLines = new Map<number, FrameMarker>()
+  if (startLine <= 0) {
+    return { start, end, markerLines }
+  }
+
+  const lineDiff = endLine - startLine
+  if (lineDiff > 0) {
+    for (let i = 0; i <= lineDiff; i++) {
+      const lineNumber = startLine + i
+      if (startCol === undefined) {
+        markerLines.set(lineNumber, true)
+      } else if (i === 0) {
+        const lineLength = lines[lineNumber - 1]?.length ?? 0
+        markerLines.set(lineNumber, [
+          startCol,
+          Math.max(1, lineLength - startCol),
+        ])
+      } else if (i === lineDiff) {
+        markerLines.set(lineNumber, [0, Math.max(1, endCol ?? 0)])
+      } else {
+        const lineLength = lines[lineNumber - 1]?.length ?? 0
+        markerLines.set(lineNumber, [0, Math.max(1, lineLength)])
+      }
+    }
+  } else if (startCol === undefined) {
+    markerLines.set(startLine, true)
+  } else {
+    const length = endCol !== undefined ? Math.max(1, endCol - startCol) : 1
+    markerLines.set(startLine, [startCol, length])
+  }
+
+  return { start, end, markerLines }
 }
 
 /**
@@ -26,17 +84,37 @@ function toZeroBasedPosition({ line, column }: Position): Position {
  * @param location 1-based location to highlight
  */
 export function createFrame(source: string, location: SourceLocation): string {
-  const { start, end } = location
-  const zeroBased = {
-    start: toZeroBasedPosition(start),
-    end: end && toZeroBasedPosition(end),
-  } as Parameters<typeof codeFrameColumns>[1]
-  return codeFrameColumns(source, zeroBased, {
-    forceColor: supportsTerminalColors(),
-  })
-    .split('\n')
-    .map((line) => `  ${line}`)
-    .join(os.EOL)
+  const lines = source.split(NEWLINE)
+  const { start, end, markerLines } = getMarkerLines(location, lines)
+  const numberMaxWidth = String(end).length
+  const blankGutter = colorize('gray', ` ${' '.repeat(numberMaxWidth)} |`)
+  const markerArrow = colorize(['red', 'bold'], '>')
+
+  const result: string[] = []
+  for (let i = start; i < end; i++) {
+    const line = lines[i]!
+    const lineNumber = i + 1
+    const gutter = colorize(
+      'gray',
+      ` ${String(lineNumber).padStart(numberMaxWidth, ' ')} |`,
+    )
+    const marker = markerLines.get(lineNumber)
+    const content = line.length > 0 ? ` ${line}` : ''
+
+    if (marker) {
+      result.push(`  ${markerArrow}${gutter}${content}`)
+      if (Array.isArray(marker)) {
+        const [col, length] = marker
+        const spacing = line.slice(0, col).replace(/[^\t]/g, ' ')
+        const carets = colorize(['red', 'bold'], '^'.repeat(length))
+        result.push(`   ${blankGutter} ${spacing}${carets}`)
+      }
+    } else {
+      result.push(`   ${gutter}${content}`)
+    }
+  }
+
+  return result.join(os.EOL)
 }
 
 const SNIPPET_LINES_ABOVE = 2

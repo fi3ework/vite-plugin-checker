@@ -1,3 +1,5 @@
+import os from 'node:os'
+import { stripVTControlCharacters as strip } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
@@ -17,10 +19,144 @@ describe('code frame', () => {
     const loc = { start: { line: 1, column: 7 }, end: { line: 1, column: 8 } }
 
     setTerminalColors(false)
-    expect(createFrame('const a = 1', loc)).not.toContain('\u001B[')
+    const plain = createFrame('const a = 1', loc)
+    expect(plain).not.toContain('\u001B[')
+    expect(plain).toBe(['  > 1 | const a = 1', '      |       ^'].join(os.EOL))
 
     setTerminalColors(true)
-    expect(createFrame('const a = 1', loc)).toContain('\u001B[')
+    const colored = createFrame('const a = 1', loc)
+    expect(colored).toContain('\u001B[')
+    expect(strip(colored)).toBe(plain)
+  })
+
+  it('formats single-line point and range markers with surrounding context', () => {
+    const source = [
+      'line 1',
+      '',
+      'const value = 123',
+      'line 4',
+      'line 5',
+      'line 6',
+      'line 7',
+    ].join('\n')
+
+    expect(createFrame(source, { start: { line: 3, column: 7 } })).toBe(
+      [
+        '    1 | line 1',
+        '    2 |',
+        '  > 3 | const value = 123',
+        '      |       ^',
+        '    4 | line 4',
+        '    5 | line 5',
+        '    6 | line 6',
+      ].join(os.EOL),
+    )
+
+    expect(
+      createFrame(source, {
+        start: { line: 3, column: 7 },
+        end: { line: 3, column: 12 },
+      }),
+    ).toBe(
+      [
+        '    1 | line 1',
+        '    2 |',
+        '  > 3 | const value = 123',
+        '      |       ^^^^^',
+        '    4 | line 4',
+        '    5 | line 5',
+        '    6 | line 6',
+      ].join(os.EOL),
+    )
+  })
+
+  it('formats multi-line ranges with and without columns', () => {
+    const source = ['const x = {', '  a: 1,', '', '  b: 2,', '}'].join('\n')
+
+    expect(
+      createFrame(source, {
+        start: { line: 1, column: 11 },
+        end: { line: 4, column: 4 },
+      }),
+    ).toBe(
+      [
+        '  > 1 | const x = {',
+        '      |           ^',
+        '  > 2 |   a: 1,',
+        '      | ^^^^^^^',
+        '  > 3 |',
+        '      | ^',
+        '  > 4 |   b: 2,',
+        '      | ^^^',
+        '    5 | }',
+      ].join(os.EOL),
+    )
+
+    expect(
+      createFrame(source, {
+        start: { line: 2 },
+        end: { line: 4 },
+      }),
+    ).toBe(
+      [
+        '    1 | const x = {',
+        '  > 2 |   a: 1,',
+        '  > 3 |',
+        '  > 4 |   b: 2,',
+        '    5 | }',
+      ].join(os.EOL),
+    )
+  })
+
+  it('preserves tabs in marker spacing and handles CRLF line endings', () => {
+    const source = 'line 1\r\n\tconst a = 1\r\nline 3'
+    expect(
+      createFrame(source, {
+        start: { line: 2, column: 8 },
+        end: { line: 2, column: 9 },
+      }),
+    ).toBe(
+      [
+        '    1 | line 1',
+        '  > 2 | \tconst a = 1',
+        '      | \t      ^',
+        '    3 | line 3',
+      ].join(os.EOL),
+    )
+  })
+
+  it('aligns gutters across multi-digit line numbers', () => {
+    const source = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join(
+      '\n',
+    )
+    expect(
+      createFrame(source, {
+        start: { line: 8, column: 1 },
+        end: { line: 8, column: 5 },
+      }),
+    ).toBe(
+      [
+        '     6 | line 6',
+        '     7 | line 7',
+        '  >  8 | line 8',
+        '       | ^^^^',
+        '     9 | line 9',
+        '    10 | line 10',
+        '    11 | line 11',
+      ].join(os.EOL),
+    )
+  })
+
+  it('handles empty source, line-only locations, and missing endLine', () => {
+    expect(createFrame('', { start: { line: 1, column: 1 } })).toBe(
+      ['  > 1 |', '      | ^'].join(os.EOL),
+    )
+    expect(createFrame('a\nb\nc', { start: { line: 2 } })).toBe(
+      ['    1 | a', '  > 2 | b', '    3 | c'].join(os.EOL),
+    )
+    expect(
+      createFrame('a\nb\nc', lineColLocToBabelLoc({ line: 2, column: 1 })),
+    ).toBe(['    1 | a', '  > 2 | b', '      | ^', '    3 | c'].join(os.EOL))
   })
 
   it('should add 1 offset to TS location', () => {
