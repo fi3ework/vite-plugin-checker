@@ -22,7 +22,7 @@ The lint checkers (ESLint, Stylelint, Biome, and oxlint) share these behaviors:
 
 - **Watched paths:** they watch the Vite root, or the paths in `watchPath`. `node_modules` and `.git` are never watched.
 - **Debouncing:** changes within `dev.debounceMs` (300 ms by default) are linted in a single run.
-- **Polling:** they use Vite's [`server.watch`](https://vite.dev/config/server-options#server-watch) polling options (`usePolling`, `interval`, and `binaryInterval`), so they work in the same environments as Vite's own watcher, such as Docker or WSL.
+- **File watching:** they share Vite's [`server.watcher`](https://vite.dev/config/server-options#server-watch), so `server.watch` options (such as polling in Docker or WSL) apply automatically.
 
 Each checker reports to the terminal and the browser overlay. To control where results appear, see [Overlay and terminal](/guide/overlay).
 

@@ -1,5 +1,6 @@
 import { parentPort, Worker, workerData } from 'node:worker_threads'
 import type { ConfigEnv } from 'vite'
+import { emitFileChange } from './checkers/_shared/lintWatcher.js'
 import { colorize, setTerminalColors } from './colors.js'
 import { consoleLog, reportStatus, setTerminalHyperlinks } from './logger.js'
 import type {
@@ -9,6 +10,7 @@ import type {
   ConfigAction,
   ConfigureServeChecker,
   ConfigureServerAction,
+  FileChangeAction,
   ServeAndBuildChecker,
   ServeChecker,
   SharedConfig,
@@ -92,7 +94,7 @@ export function createScript<T extends Partial<BuildInCheckers>>({
 
       const port = parentPort.on(
         'message',
-        (action: ConfigAction | ConfigureServerAction) => {
+        (action: ConfigAction | ConfigureServerAction | FileChangeAction) => {
           switch (action.type) {
             case ACTION_TYPES.config: {
               setTerminalColors(action.payload.terminalColors)
@@ -122,6 +124,10 @@ export function createScript<T extends Partial<BuildInCheckers>>({
                   reportStatus('failed', error)
                 },
               )
+              break
+            }
+            case ACTION_TYPES.fileChange: {
+              emitFileChange(action.payload)
               break
             }
           }

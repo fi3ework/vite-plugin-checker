@@ -27,7 +27,10 @@ const { execMock, buildBinMock, configureServerMock, workers } = vi.hoisted(
     execMock: vi.fn(),
     buildBinMock: vi.fn(() => ['tsc', ['--noEmit']] as const),
     configureServerMock: vi.fn(),
-    workers: [] as import('node:events').EventEmitter[],
+    workers: [] as (import('node:events').EventEmitter & {
+      postMessage: ReturnType<typeof vi.fn>
+      terminate: ReturnType<typeof vi.fn>
+    })[],
   }),
 )
 
@@ -38,6 +41,7 @@ vi.mock('../src/checkers/typescript/main', async () => {
   return {
     createServeAndBuild: () => {
       const worker = Object.assign(new EventEmitter(), {
+        postMessage: vi.fn(),
         terminate: vi.fn(async () => {}),
       })
       workers.push(worker)
@@ -720,41 +724,187 @@ describe('configureServer', () => {
     expect(clearScreen).not.toHaveBeenCalled()
   })
 
-  it('forwards serialisable server.watch options to checkers', async () => {
-    configureServerMock.mockClear()
+  it('forwards server.watcher events to workers matching watchTargets', async () => {
+    workers.length = 0
     const plugin = checker({ typescript: true }) as any
     await plugin.config({}, { command: 'serve', mode: 'development' })
-    plugin.configResolved({
-      root: '/project',
+    const config = {
+      root: path.resolve('/project'),
       base: '/',
       command: 'serve',
       isProduction: false,
       logger: {},
       server: { origin: undefined },
       build: { watch: null },
-    })
+    }
+    plugin.configResolved(config)
 
+    const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
     plugin.configureServer({
-      watcher: new EventEmitter(),
+      watcher,
       ws: { on: vi.fn(), send: vi.fn() },
       middlewares: { use: vi.fn() },
-      config: {
-        root: '/project',
-        base: '/',
-        server: {
-          watch: {
-            usePolling: true,
-            interval: 100,
-            binaryInterval: 300,
-            ignored: () => true,
-          },
-        },
-      },
+      config,
     })
 
-    expect(configureServerMock).toHaveBeenCalledWith({
-      root: '/project',
-      watch: { usePolling: true, interval: 100, binaryInterval: 300 },
+    const worker = workers[0]!
+    const srcTarget = path.resolve('/project/src')
+    const externalTarget = path.resolve('/shared')
+    worker.emit('message', {
+      type: ACTION_TYPES.watchTargets,
+      payload: [srcTarget, externalTarget],
+    })
+
+    expect(watcher.add).toHaveBeenCalledTimes(1)
+    expect(watcher.add).toHaveBeenCalledWith(externalTarget)
+
+    const matchedFile = path.resolve('/project/src/index.ts')
+    const unmatchedFile = path.resolve('/project/docs/readme.md')
+    watcher.emit('add', matchedFile)
+    watcher.emit('change', unmatchedFile)
+    watcher.emit('unlink', matchedFile)
+
+    expect(worker.postMessage).toHaveBeenCalledTimes(2)
+    expect(worker.postMessage).toHaveBeenNthCalledWith(1, {
+      type: ACTION_TYPES.fileChange,
+      payload: { event: 'add', file: matchedFile },
+    })
+    expect(worker.postMessage).toHaveBeenNthCalledWith(2, {
+      type: ACTION_TYPES.fileChange,
+      payload: { event: 'unlink', file: matchedFile },
+    })
+
+    await plugin.closeBundle.call({
+      environment: { getTopLevelConfig: () => config },
+    })
+    watcher.emit('change', matchedFile)
+    expect(worker.postMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('registers watchTargets on server.watcher when experimental.bundledDev is set', async () => {
+    workers.length = 0
+    const plugin = checker({ typescript: true }) as any
+    await plugin.config({}, { command: 'serve', mode: 'development' })
+    const config = {
+      root: path.resolve('/project'),
+      base: '/',
+      command: 'serve',
+      isProduction: false,
+      logger: {},
+      server: { origin: undefined },
+      build: { watch: null },
+      experimental: { bundledDev: true },
+    }
+    plugin.configResolved(config)
+
+    const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
+    plugin.configureServer({
+      watcher,
+      ws: { on: vi.fn(), send: vi.fn() },
+      middlewares: { use: vi.fn() },
+      config,
+    })
+
+    const srcTarget = path.resolve('/project/src')
+    workers[0]!.emit('message', {
+      type: ACTION_TYPES.watchTargets,
+      payload: [srcTarget],
+    })
+
+    expect(watcher.add).toHaveBeenCalledWith(srcTarget)
+  })
+
+  it('forwards watcher events for multiple plugin instances on the same server', async () => {
+    workers.length = 0
+    const first = checker({ typescript: true }) as any
+    const second = checker({ typescript: true }) as any
+    await first.config({}, { command: 'serve', mode: 'development' })
+    await second.config({}, { command: 'serve', mode: 'development' })
+    const config = {
+      root: path.resolve('/project'),
+      base: '/',
+      command: 'serve',
+      isProduction: false,
+      logger: {},
+      server: { origin: undefined },
+      build: { watch: null },
+    }
+    first.configResolved(config)
+    second.configResolved(config)
+
+    const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
+    const server = {
+      watcher,
+      ws: { on: vi.fn(), send: vi.fn() },
+      middlewares: { use: vi.fn() },
+      config,
+    }
+    first.configureServer(server)
+    second.configureServer(server)
+
+    const target = path.resolve('/project/src')
+    workers[0]!.emit('message', {
+      type: ACTION_TYPES.watchTargets,
+      payload: [target],
+    })
+    workers[1]!.emit('message', {
+      type: ACTION_TYPES.watchTargets,
+      payload: [target],
+    })
+
+    const changedFile = path.resolve('/project/src/app.ts')
+    watcher.emit('change', changedFile)
+
+    expect(workers[0]!.postMessage).toHaveBeenCalledWith({
+      type: ACTION_TYPES.fileChange,
+      payload: { event: 'change', file: changedFile },
+    })
+    expect(workers[1]!.postMessage).toHaveBeenCalledWith({
+      type: ACTION_TYPES.fileChange,
+      payload: { event: 'change', file: changedFile },
+    })
+  })
+
+  it('resolves relative watcher paths against server.watch.cwd when configured', async () => {
+    workers.length = 0
+    const cwd = path.resolve('/workspace')
+    const root = path.join(cwd, 'project')
+    const file = path.join(root, 'src', 'app.ts')
+    const plugin = checker({ typescript: true, overlay: false }) as any
+    await plugin.config({}, { command: 'serve', mode: 'development' })
+    const config = {
+      root,
+      base: '/',
+      command: 'serve',
+      isProduction: false,
+      logger: {},
+      server: { origin: undefined, watch: { cwd } },
+      build: { watch: null },
+    }
+    plugin.configResolved(config)
+
+    const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
+    plugin.configureServer({
+      watcher,
+      ws: { on: vi.fn(), send: vi.fn() },
+      middlewares: { use: vi.fn() },
+      config,
+    })
+
+    const worker = workers[0]!
+    worker.emit('message', {
+      type: ACTION_TYPES.watchTargets,
+      payload: [root],
+    })
+    watcher.emit('change', path.relative(cwd, file))
+
+    expect(worker.postMessage).toHaveBeenCalledWith({
+      type: ACTION_TYPES.fileChange,
+      payload: { event: 'change', file },
+    })
+
+    await plugin.closeBundle.call({
+      environment: { getTopLevelConfig: () => config },
     })
   })
 })

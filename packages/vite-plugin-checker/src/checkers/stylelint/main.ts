@@ -39,7 +39,7 @@ const createDiagnostic: CreateDiagnostic<'stylelint'> = (pluginConfig) => {
     config: async ({ enableTerminal }) => {
       terminal = enableTerminal
     },
-    async configureServer({ root, watch }) {
+    async configureServer({ root }) {
       if (!pluginConfig.stylelint) return
 
       const translatedOptions = await translateOptions(
@@ -137,7 +137,6 @@ const createDiagnostic: CreateDiagnostic<'stylelint'> = (pluginConfig) => {
 
       watchLintTargets(watchTarget, {
         root,
-        watch,
         ignored: createIgnore(root, translatedOptions.files),
         onChange: (absPath) => scheduler.schedule(absPath),
         onUnlink: (absPath) => {

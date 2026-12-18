@@ -48,7 +48,7 @@ const createDiagnostic: CreateDiagnostic<'biome'> = (pluginConfig) => {
     config: async ({ enableTerminal }) => {
       terminal = enableTerminal
     },
-    async configureServer({ root, watch }) {
+    async configureServer({ root }) {
       if (!biomeConfig) return
 
       const args = getBiomeDevArgs(flags)
@@ -136,7 +136,6 @@ const createDiagnostic: CreateDiagnostic<'biome'> = (pluginConfig) => {
 
       watchLintTargets(watchTarget, {
         root,
-        watch,
         onChange: (absPath) => scheduler.schedule(absPath),
         onUnlink: (absPath) => {
           manager.updateByFileId(absPath, [])
