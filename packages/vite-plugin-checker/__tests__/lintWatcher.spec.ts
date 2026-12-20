@@ -129,7 +129,7 @@ describe('isWithinPath', () => {
 
 describe('server.watcher integration', () => {
   it('watches an external watchPath via Vite server.watcher', async () => {
-    const workspace = fs.realpathSync(
+    const workspace = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), 'vpc-external-watch-')),
     )
     const viteRoot = path.join(workspace, 'app')
