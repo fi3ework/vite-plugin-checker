@@ -1,6 +1,5 @@
 import type { FileDiagnosticManager } from '../../FileDiagnosticManager.js'
 import { filterLogLevel, reportStatus } from '../../logger.js'
-import type { LintWatchOptions } from '../../types.js'
 import {
   createLintScheduler,
   DEFAULT_DEBOUNCE_MS,
@@ -16,7 +15,6 @@ export async function setupDevServer(
   options: ResolvedOptions,
   manager: FileDiagnosticManager,
   display: DisplayOptions,
-  watch?: LintWatchOptions,
 ): Promise<void> {
   const dispatch = () => {
     pruneMissingFiles(manager)
@@ -48,7 +46,6 @@ export async function setupDevServer(
 
   watchLintTargets(options.watchTarget, {
     root,
-    watch,
     onChange: (absPath) => scheduler.schedule(absPath),
     onUnlink: (absPath) => {
       manager.updateByFileId(absPath, [])

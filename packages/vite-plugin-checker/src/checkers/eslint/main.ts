@@ -115,7 +115,7 @@ const createDiagnostic: CreateDiagnostic<'eslint'> = (pluginConfig) => {
     config: async ({ enableTerminal }) => {
       terminal = enableTerminal
     },
-    async configureServer({ root, watch }) {
+    async configureServer({ root }) {
       if (!pluginConfig.eslint) return
 
       const majorVersion = getEslintMajorVersion()
@@ -256,7 +256,6 @@ const createDiagnostic: CreateDiagnostic<'eslint'> = (pluginConfig) => {
 
       watchLintTargets(watchTarget, {
         root,
-        watch,
         ignored: createIgnore(root, files),
         onChange: (absPath) => {
           shouldLintPath(absPath)

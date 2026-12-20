@@ -1,131 +1,207 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import chokidar, { type FSWatcher } from 'chokidar'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createServer } from 'vite'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { watchLintTargets } from '../src/checkers/_shared/lintWatcher'
+import { checker } from '../dist/main.js'
+import {
+  emitFileChange,
+  isWithinPath,
+  type LintWatcher,
+  watchLintTargets,
+} from '../src/checkers/_shared/lintWatcher'
 
 describe('watchLintTargets', () => {
-  let root: string
-  let watcher: FSWatcher | undefined
+  const root = path.resolve('/project')
+  let watcher: LintWatcher | undefined
 
-  beforeEach(() => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vpc-watch-')))
-    fs.mkdirSync(path.join(root, 'src'))
-    fs.mkdirSync(path.join(root, '.git'))
-    fs.mkdirSync(path.join(root, 'node_modules', 'dep'), { recursive: true })
-    fs.writeFileSync(path.join(root, 'src', 'existing.js'), '')
-  })
-
-  afterEach(async () => {
-    await watcher?.close()
+  afterEach(() => {
+    watcher?.close()
     watcher = undefined
-    fs.rmSync(root, { recursive: true, force: true })
-    vi.restoreAllMocks()
   })
 
-  async function startWatching(ignored?: (p: string) => boolean) {
+  function startWatching(options?: {
+    target?: string | string[]
+    ignored?: (p: string) => boolean
+  }) {
     const changed: string[] = []
     const unlinked: string[] = []
-    watcher = watchLintTargets(root, {
+    watcher = watchLintTargets(options?.target ?? root, {
       root,
-      ignored,
+      ignored: options?.ignored,
       onChange: (p) => changed.push(p),
       onUnlink: (p) => unlinked.push(p),
     })
-    await new Promise<void>((resolve) => watcher!.on('ready', resolve))
-    await drainFixtureEvents(changed, unlinked)
     return { changed, unlinked }
   }
 
-  async function drainFixtureEvents(changed: string[], unlinked: string[]) {
-    const sentinel = path.join(root, 'sentinel.js')
-    fs.writeFileSync(sentinel, '')
-    await vi.waitFor(() => expect(changed).toContain(sentinel))
-    fs.rmSync(sentinel)
-    await vi.waitFor(() => expect(unlinked).toContain(sentinel))
-    changed.length = 0
-    unlinked.length = 0
-  }
-
-  it('reports added, changed and removed files with absolute paths', async () => {
-    const { changed, unlinked } = await startWatching()
+  it('reports added, changed and removed files with absolute paths', () => {
+    const { changed, unlinked } = startWatching()
 
     const added = path.join(root, 'src', 'added.js')
     const existing = path.join(root, 'src', 'existing.js')
-    fs.writeFileSync(added, 'var a = 1')
-    await vi.waitFor(() => expect(changed).toContain(added))
 
-    fs.writeFileSync(existing, 'var b = 1')
-    await vi.waitFor(() => expect(changed).toContain(existing))
+    emitFileChange({ event: 'add', file: added })
+    emitFileChange({ event: 'change', file: existing })
+    emitFileChange({ event: 'unlink', file: added })
 
-    fs.rmSync(added)
-    await vi.waitFor(() => expect(unlinked).toEqual([added]))
+    expect(changed).toEqual([added, existing])
+    expect(unlinked).toEqual([added])
   })
 
-  it('never reports files under .git or node_modules', async () => {
-    const { changed } = await startWatching()
+  it('filters events to configured directory and single-file targets', () => {
+    const singleFile = path.join(root, 'config.js')
+    const { changed, unlinked } = startWatching({
+      target: ['lib', 'config.js'],
+    })
+
+    const libFile = path.join(root, 'lib', 'util.js')
+    const libSibling = path.join(root, 'lib-extra', 'util.js')
+    const srcFile = path.join(root, 'src', 'other.js')
+
+    emitFileChange({ event: 'add', file: libFile })
+    emitFileChange({ event: 'add', file: libSibling })
+    emitFileChange({ event: 'add', file: srcFile })
+    emitFileChange({ event: 'change', file: singleFile })
+    emitFileChange({ event: 'unlink', file: singleFile })
+
+    expect(changed).toEqual([libFile, singleFile])
+    expect(unlinked).toEqual([singleFile])
+  })
+
+  it('never reports files under .git or node_modules', () => {
+    const { changed, unlinked } = startWatching()
 
     const gitLock = path.join(root, '.git', 'index.lock')
     const dependency = path.join(root, 'node_modules', 'dep', 'index.js')
-    fs.writeFileSync(gitLock, '')
-    fs.writeFileSync(dependency, '')
     const marker = path.join(root, 'src', 'marker.js')
-    fs.writeFileSync(marker, '')
 
-    await vi.waitFor(() => expect(changed).toContain(marker))
-    expect(changed).not.toContain(gitLock)
-    expect(changed).not.toContain(dependency)
+    emitFileChange({ event: 'change', file: gitLock })
+    emitFileChange({ event: 'add', file: dependency })
+    emitFileChange({ event: 'unlink', file: dependency })
+    emitFileChange({ event: 'add', file: marker })
+
+    expect(changed).toEqual([marker])
+    expect(unlinked).toEqual([])
   })
 
-  it('applies additional ignore matchers', async () => {
-    const { changed } = await startWatching((p) => p.endsWith('.css'))
+  it('applies custom ignore matchers', () => {
+    const { changed, unlinked } = startWatching({
+      ignored: (p) => p.endsWith('.css'),
+    })
 
     const style = path.join(root, 'src', 'style.css')
-    fs.writeFileSync(style, '')
     const marker = path.join(root, 'src', 'marker.js')
-    fs.writeFileSync(marker, '')
 
-    await vi.waitFor(() => expect(changed).toContain(marker))
-    expect(changed).not.toContain(style)
+    emitFileChange({ event: 'add', file: style })
+    emitFileChange({ event: 'unlink', file: style })
+    emitFileChange({ event: 'add', file: marker })
+
+    expect(changed).toEqual([marker])
+    expect(unlinked).toEqual([])
   })
 
-  it('forwards serialisable server.watch options to chokidar', () => {
-    const fakeWatcher = { on: vi.fn() } as unknown as FSWatcher
-    const watch = vi.spyOn(chokidar, 'watch').mockReturnValue(fakeWatcher)
+  it('stops reporting changes after close()', () => {
+    const { changed } = startWatching()
 
-    watchLintTargets(root, {
-      root,
-      watch: { usePolling: true, interval: 100, binaryInterval: 300 },
-      onChange: () => {},
-      onUnlink: () => {},
+    watcher!.close()
+    watcher = undefined
+
+    emitFileChange({
+      event: 'change',
+      file: path.join(root, 'src', 'after-close.js'),
     })
+    expect(changed).toEqual([])
+  })
+})
 
-    expect(watch).toHaveBeenCalledWith(
-      root,
-      expect.objectContaining({
-        ignoreInitial: true,
-        usePolling: true,
-        interval: 100,
-        binaryInterval: 300,
-      }),
+describe('isWithinPath', () => {
+  it('matches exact paths and descendants without matching sibling prefixes', () => {
+    const dir = path.resolve('/project/src')
+    expect(isWithinPath(dir, dir)).toBe(true)
+    expect(isWithinPath(path.join(dir, 'a.ts'), dir)).toBe(true)
+    expect(isWithinPath(path.resolve('/project/src-other/a.ts'), dir)).toBe(
+      false,
     )
   })
+})
 
-  it('logs watcher errors once per code instead of throwing', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await startWatching()
+describe('server.watcher integration', () => {
+  it('watches an external watchPath via Vite server.watcher', async () => {
+    const workspace = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'vpc-external-watch-')),
+    )
+    const viteRoot = path.join(workspace, 'app')
+    const shared = path.join(workspace, 'shared')
+    fs.mkdirSync(viteRoot)
+    fs.mkdirSync(shared)
+    const file = path.join(shared, 'style.css')
+    fs.writeFileSync(file, 'a { color: red; }\n')
 
-    const emfile = Object.assign(new Error('EMFILE: too many open files'), {
-      code: 'EMFILE',
+    const plugin = checker({
+      stylelint: {
+        lintCommand: 'stylelint "../shared/**/*.css"',
+        watchPath: '../shared',
+        dev: {
+          debounceMs: 20,
+          overrideConfig: {
+            config: {
+              rules: {
+                'block-no-empty': true,
+              },
+            },
+          },
+        },
+      },
+      terminal: false,
+      overlay: false,
     })
-    expect(() => {
-      watcher!.emit('error', emfile)
-      watcher!.emit('error', emfile)
-    }).not.toThrow()
+    const server = await createServer({
+      configFile: false,
+      root: viteRoot,
+      logLevel: 'silent',
+      server: {
+        middlewareMode: true,
+        ws: false,
+        watch: { usePolling: true, interval: 20 },
+      },
+      plugins: [plugin],
+    })
 
-    expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn.mock.calls[0]![0]).toContain('EMFILE: too many open files')
-  })
+    try {
+      await vi.waitFor(
+        () => {
+          expect(plugin.api!.getState()[0]?.status).toBe('idle')
+          expect(server.watcher.getWatched()[shared]).toContain('style.css')
+        },
+        { timeout: 15_000 },
+      )
+
+      fs.writeFileSync(file, 'a {}\n')
+      await vi.waitFor(
+        () => {
+          expect(
+            plugin
+              .api!.getState()[0]
+              ?.diagnostics.some(
+                (d) => d.file === file && d.code === 'block-no-empty',
+              ),
+          ).toBe(true)
+        },
+        { timeout: 15_000 },
+      )
+
+      fs.rmSync(file)
+      await vi.waitFor(
+        () => {
+          expect(plugin.api!.getState()[0]?.diagnostics).toEqual([])
+        },
+        { timeout: 15_000 },
+      )
+    } finally {
+      await server.close()
+      fs.rmSync(workspace, { recursive: true, force: true })
+    }
+  }, 20_000)
 })

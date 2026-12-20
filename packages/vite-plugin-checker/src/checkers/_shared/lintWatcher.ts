@@ -1,54 +1,82 @@
+import type { Stats } from 'node:fs'
 import path from 'node:path'
-import chokidar, { type FSWatcher, type Matcher } from 'chokidar'
-import { colorize } from '../../colors.js'
-import { consoleLog } from '../../logger.js'
-import type { LintWatchOptions } from '../../types.js'
+import { parentPort } from 'node:worker_threads'
+import {
+  ACTION_TYPES,
+  type FileChangeEvent,
+  type WatchTargetsAction,
+} from '../../types.js'
 
 const ALWAYS_IGNORED_RE = /(?:^|[\\/])(?:node_modules|\.git)(?:[\\/]|$)/
 
+type FileChangeListener = (event: FileChangeEvent) => void
+
+const listeners = new Set<FileChangeListener>()
+
+export function isWithinPath(filePath: string, target: string): boolean {
+  if (filePath === target) return true
+  const prefix = target.endsWith(path.sep) ? target : target + path.sep
+  return filePath.startsWith(prefix)
+}
+
+export function emitFileChange(event: FileChangeEvent): void {
+  for (const listener of [...listeners]) {
+    listener(event)
+  }
+}
+
 export interface LintWatcherOptions {
   root: string
-  ignored?: Matcher
-  watch?: LintWatchOptions
+  ignored?: (path: string, stats?: Stats) => boolean
   onChange: (absPath: string) => void
   onUnlink: (absPath: string) => void
 }
 
+export interface LintWatcher {
+  close(): void
+}
+
 /**
- * Watch lint targets for added, changed and removed files. `node_modules`
- * and `.git` below `root` are never watched, and watcher errors are logged
- * instead of crashing the worker.
+ * Subscribe to file change events forwarded from Vite's `server.watcher` for
+ * the given lint targets. `node_modules` and `.git` below `root` are always
+ * skipped.
  */
 export function watchLintTargets(
   target: string | string[],
-  { root, ignored, watch, onChange, onUnlink }: LintWatcherOptions,
-): FSWatcher {
-  const watcher = chokidar.watch(target, {
-    cwd: root,
-    ignoreInitial: true,
-    ...watch,
-    ignored: [
-      (p: string) => ALWAYS_IGNORED_RE.test(path.relative(root, p)),
-      ...(ignored ? [ignored] : []),
-    ],
-  })
+  { root, ignored, onChange, onUnlink }: LintWatcherOptions,
+): LintWatcher {
+  const targets = [
+    ...new Set(
+      (Array.isArray(target) ? target : [target]).map((t) =>
+        path.resolve(root, t),
+      ),
+    ),
+  ]
 
-  const toAbsolute = (filePath: string) => path.resolve(root, filePath)
-  watcher.on('add', (filePath) => onChange(toAbsolute(filePath)))
-  watcher.on('change', (filePath) => onChange(toAbsolute(filePath)))
-  watcher.on('unlink', (filePath) => onUnlink(toAbsolute(filePath)))
+  const listener: FileChangeListener = ({ event, file }) => {
+    const absPath = path.resolve(root, file)
+    if (!targets.some((t) => isWithinPath(absPath, t))) return
+    if (ALWAYS_IGNORED_RE.test(path.relative(root, absPath))) return
+    if (ignored?.(absPath)) return
 
-  const reported = new Set<string>()
-  watcher.on('error', (error) => {
-    const { code, message } = error as NodeJS.ErrnoException
-    const key = code ?? message
-    if (reported.has(key)) return
-    reported.add(key)
-    consoleLog(
-      colorize('yellow', `vite-plugin-checker file watcher error: ${message}`),
-      'warn',
-    )
-  })
+    if (event === 'unlink') {
+      onUnlink(absPath)
+    } else {
+      onChange(absPath)
+    }
+  }
 
-  return watcher
+  listeners.add(listener)
+
+  const action: WatchTargetsAction = {
+    type: ACTION_TYPES.watchTargets,
+    payload: targets,
+  }
+  parentPort?.postMessage(action)
+
+  return {
+    close() {
+      listeners.delete(listener)
+    },
+  }
 }

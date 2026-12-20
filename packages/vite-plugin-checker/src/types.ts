@@ -348,6 +348,8 @@ export type UserPluginConfig = Partial<PluginConfig>
 export enum ACTION_TYPES {
   config = 'config',
   configureServer = 'configureServer',
+  fileChange = 'fileChange',
+  watchTargets = 'watchTargets',
   diagnostics = 'diagnostics',
   status = 'status',
   console = 'console',
@@ -377,19 +379,26 @@ export interface ConfigAction extends AbstractAction {
   payload: ConfigActionPayload
 }
 
-/** Serialisable subset of Vite's resolved `server.watch` forwarded to lint checkers. */
-export interface LintWatchOptions {
-  usePolling?: boolean
-  interval?: number
-  binaryInterval?: number
-}
-
 export interface ConfigureServerAction extends AbstractAction {
   type: ACTION_TYPES.configureServer
   payload: {
     root: string
-    watch?: LintWatchOptions
   }
+}
+
+export interface FileChangeEvent {
+  event: 'add' | 'change' | 'unlink'
+  file: string
+}
+
+export interface FileChangeAction extends AbstractAction {
+  type: ACTION_TYPES.fileChange
+  payload: FileChangeEvent
+}
+
+export interface WatchTargetsAction extends AbstractAction {
+  type: ACTION_TYPES.watchTargets
+  payload: string[]
 }
 
 export interface ConsoleAction extends AbstractAction {
@@ -408,6 +417,8 @@ interface ConfigActionPayload {
 export type Action =
   | ConfigAction
   | ConfigureServerAction
+  | FileChangeAction
+  | WatchTargetsAction
   | ConsoleAction
   | DiagnosticsAction
   | StatusAction

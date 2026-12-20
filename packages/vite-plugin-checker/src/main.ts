@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { Worker } from 'node:worker_threads'
 import { supportsHyperlinks } from 'clickable-path'
 import { x } from 'tinyexec'
 
@@ -7,9 +8,10 @@ import type {
   Logger,
   Plugin,
   ResolvedConfig,
-  ServerWatchOptions,
+  ViteDevServer,
 } from 'vite'
 import { Checker } from './Checker.js'
+import { isWithinPath } from './checkers/_shared/lintWatcher.js'
 import {
   composeClientInjectionCode,
   composeOverlayEntryCode,
@@ -43,7 +45,8 @@ import {
   type Action,
   type BuildCheckBinStr,
   type BuildInCheckerNames,
-  type LintWatchOptions,
+  type FileChangeAction,
+  type FileChangeEvent,
   type PluginConfig,
   type ServeAndBuildChecker,
   type UserPluginConfig,
@@ -197,7 +200,32 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
     hub = shared
   }
 
-  const startWorkers = (root: string, watch: LintWatchOptions | undefined) => {
+  const watcherServers: ViteDevServer[] = []
+  const workerTargets = new Map<Worker, string[]>()
+
+  const forwardFileChange = (
+    server: ViteDevServer,
+    event: FileChangeEvent['event'],
+    filePath: string,
+  ) => {
+    if (watcherServers.at(-1) !== server) return
+    const watchOptions = server.config.server?.watch
+    const watcherCwd =
+      watchOptions && typeof watchOptions === 'object'
+        ? watchOptions.cwd
+        : undefined
+    const absPath = path.resolve(watcherCwd ?? server.config.root, filePath)
+    for (const [worker, targets] of workerTargets) {
+      if (targets.some((t) => isWithinPath(absPath, t))) {
+        worker.postMessage({
+          type: ACTION_TYPES.fileChange,
+          payload: { event, file: absPath },
+        } satisfies FileChangeAction)
+      }
+    }
+  }
+
+  const startWorkers = (root: string) => {
     const context = { root, editorUrl }
     const { store } = hub
 
@@ -222,6 +250,12 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
           case ACTION_TYPES.status:
             store.setStatus(id, action.payload.status, action.payload.error)
             break
+          case ACTION_TYPES.watchTargets:
+            workerTargets.set(worker, action.payload)
+            for (const server of watcherServers) {
+              addExtraWatchTargets(server, action.payload)
+            }
+            break
           case ACTION_TYPES.console:
             if (Checker.logger.length) {
               // for test injection and customize logger in the future
@@ -238,7 +272,7 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
         logger?.error(colorize('red', `[${label}] ${error.stack ?? error}`))
       })
 
-      checker.serve.configureServer({ root, watch })
+      checker.serve.configureServer({ root })
       store.setStatus(id, 'checking')
     }
   }
@@ -338,6 +372,7 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
       if (serverCount === 0) {
         const terminated = checkers
         checkers = []
+        workerTargets.clear()
         hub.store.remove(ownIds)
         ownIds = []
         checkersPromise = null
@@ -420,14 +455,32 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
 
       if (!workersConfigured) {
         workersConfigured = true
-        startWorkers(
-          userConfig.root || server.config.root,
-          toLintWatchOptions(server.config.server?.watch),
-        )
+        startWorkers(userConfig.root || server.config.root)
+      }
+
+      watcherServers.push(server)
+      for (const targets of workerTargets.values()) {
+        addExtraWatchTargets(server, targets)
+      }
+      const onAdd = (file: string) => forwardFileChange(server, 'add', file)
+      const onChange = (file: string) =>
+        forwardFileChange(server, 'change', file)
+      const onUnlink = (file: string) =>
+        forwardFileChange(server, 'unlink', file)
+      server.watcher.on('add', onAdd)
+      server.watcher.on('change', onChange)
+      server.watcher.on('unlink', onUnlink)
+
+      const cleanupWatcher = () => {
+        server.watcher.off?.('add', onAdd)
+        server.watcher.off?.('change', onChange)
+        server.watcher.off?.('unlink', onUnlink)
+        const idx = watcherServers.indexOf(server)
+        if (idx !== -1) watcherServers.splice(idx, 1)
       }
 
       if (hub.servers.has(server)) {
-        serverCleanups.set(server.config, () => {})
+        serverCleanups.set(server.config, cleanupWatcher)
         return
       }
       hub.servers.add(server)
@@ -446,6 +499,7 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
         server.ws.send(EVENT_SNAPSHOT, snapshotOf(owner))
       owner.broadcasters.add(sendSnapshot)
       serverCleanups.set(server.config, () => {
+        cleanupWatcher()
         unsubscribe()
         owner.broadcasters.delete(sendSnapshot)
         owner.servers.delete(server)
@@ -505,16 +559,17 @@ function withCwdBinPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 export default checker
 
-function toLintWatchOptions(
-  watch: ServerWatchOptions | null | undefined,
-): LintWatchOptions | undefined {
-  if (!watch || typeof watch !== 'object') return undefined
-
-  const options: LintWatchOptions = {}
-  if (watch.usePolling !== undefined) options.usePolling = watch.usePolling
-  if (watch.interval !== undefined) options.interval = watch.interval
-  if (watch.binaryInterval !== undefined) {
-    options.binaryInterval = watch.binaryInterval
+function addExtraWatchTargets(server: ViteDevServer, targets: string[]) {
+  if (!server.watcher.add) return
+  const serverRoot = path.resolve(server.config.root)
+  const bundledDev = Boolean(
+    (server.config as { experimental?: { bundledDev?: boolean } }).experimental
+      ?.bundledDev,
+  )
+  for (const target of targets) {
+    const resolved = path.resolve(target)
+    if (bundledDev || !isWithinPath(resolved, serverRoot)) {
+      server.watcher.add(resolved)
+    }
   }
-  return options
 }

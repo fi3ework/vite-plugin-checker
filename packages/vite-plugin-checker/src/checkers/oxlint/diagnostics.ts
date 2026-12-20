@@ -25,11 +25,11 @@ export const createDiagnostic: CreateDiagnostic<'oxlint'> = (pluginConfig) => {
     config: async ({ enableTerminal }) => {
       display.terminal = enableTerminal
     },
-    async configureServer({ root, watch }) {
+    async configureServer({ root }) {
       if (!oxlintConfig) return
 
       const options = resolveOptions(root, oxlintConfig)
-      await setupDevServer(root, options, manager, display, watch)
+      await setupDevServer(root, options, manager, display)
     },
   }
 }
