@@ -75,7 +75,7 @@ Prints diagnostics in the terminal that runs the dev server. Build mode output i
 - **Type:** `boolean | 'warn'`
 - **Default:** `true`
 
-Runs the checkers during `vite build`. Set `false` to run them only in dev mode, or `'warn'` to print their diagnostics during builds without failing the build on checker errors. Vite build errors still fail the build. See [Build mode](/guide/dev-and-build#build-mode).
+Runs the checkers during `vite build`. Set `'warn'` to print diagnostics without failing the build on checker errors, or `false` to run checkers only in dev mode. See [Build mode](/guide/dev-and-build#build-mode).
 
 ## `root`
 

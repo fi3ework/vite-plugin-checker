@@ -408,9 +408,8 @@ export function checker(userConfig: UserPluginConfig): Plugin<CheckerApi> {
 
       // wait for checker states while avoiding blocking the build from continuing in parallel
       checkerPromise = Promise.all(spawnedCheckers).then((exitCodes) => {
-        const exitCode = exitCodes.find((code) => code !== 0) ?? 0
-        // Report-only and watch builds keep the diagnostics without exiting.
-        if (exitCode !== 0 && enableBuild === true && !buildWatch) {
+        const exitCode = exitCodes.find((code) => code !== 0)
+        if (exitCode && enableBuild === true && !buildWatch) {
           process.exit(exitCode)
         }
       })

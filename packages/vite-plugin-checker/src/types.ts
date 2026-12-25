@@ -316,8 +316,10 @@ export interface SharedConfig {
    */
   terminal: boolean
   /**
-   * Run checkers during builds. Use `"warn"` to print diagnostics without
-   * failing the Vite build when a checker exits with a non-zero code.
+   * Run checkers during `vite build`.
+   * - `true`: run checkers and fail the build on checker errors
+   * - `'warn'`: run checkers and print diagnostics without failing the build
+   * - `false`: skip checkers during builds
    * @defaultValue `true`
    */
   enableBuild: boolean | 'warn'
