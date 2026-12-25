@@ -51,6 +51,43 @@ export function resolveBuildMode(
   return buildMode ?? (!!configFile && isSolutionTsconfig(configFile))
 }
 
+function realpathOr(p: string): string {
+  const resolved = path.resolve(p)
+  let dir = resolved
+  const missing: string[] = []
+  while (true) {
+    try {
+      return path.join(fs.realpathSync(dir), ...missing.reverse())
+    } catch {
+      const parent = path.dirname(dir)
+      if (parent === dir) return resolved
+      missing.push(path.basename(dir))
+      dir = parent
+    }
+  }
+}
+
+function relativeProjectPath(cwd: string, configFile: string): string {
+  const resolvedCwd = path.resolve(cwd)
+  let ancestor = resolvedCwd
+  let rel = path.relative(ancestor, configFile)
+  while (rel === '..' || rel.startsWith(`..${path.sep}`)) {
+    const parent = path.dirname(ancestor)
+    if (parent === ancestor) break
+    ancestor = parent
+    rel = path.relative(ancestor, configFile)
+  }
+  if (ancestor === resolvedCwd) return rel || '.'
+
+  // The OS resolves a symlinked spawn cwd to its target before tsc applies `..`.
+  return (
+    path.relative(
+      realpathOr(resolvedCwd),
+      path.join(realpathOr(ancestor), rel),
+    ) || '.'
+  )
+}
+
 export function getTscBuildArgs(
   options: Exclude<TscConfig, boolean>,
   cwd: string,
@@ -60,14 +97,14 @@ export function getTscBuildArgs(
   const foundConfigFile = findConfigFile(root, tsconfigPath)
   const buildMode = resolveBuildMode(options.buildMode, foundConfigFile)
 
-  const args = [buildMode ? '-b' : '--noEmit']
-  if (!options.root && !options.tsconfigPath) return args
+  const flag = buildMode ? '-b' : '--noEmit'
+  if (!options.root && !options.tsconfigPath) return [flag]
 
   const configFile = foundConfigFile ?? path.resolve(root, tsconfigPath)
-  const projectPath = path.relative(cwd, configFile)
+  const projectPath = relativeProjectPath(cwd, configFile)
 
   // `tsc -b` takes the project as a positional argument and rejects `-p`.
-  return buildMode ? [...args, projectPath] : [...args, '-p', projectPath]
+  return buildMode ? [flag, projectPath] : [flag, '-p', projectPath]
 }
 
 /**

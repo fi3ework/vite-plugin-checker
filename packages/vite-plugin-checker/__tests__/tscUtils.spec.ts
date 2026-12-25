@@ -165,11 +165,79 @@ describe('getTscBuildArgs', () => {
     expect(getTscBuildArgs({ buildMode: false }, src)).toEqual(['--noEmit'])
   })
 
+  it('computes the project path from the real directory of a symlinked cwd', () => {
+    const deep = path.join(tmp, 'shared', 'deep')
+    fs.mkdirSync(deep, { recursive: true })
+    const link = path.join(tmp, 'link')
+    fs.symlinkSync(deep, link, 'junction')
+
+    expect(
+      getTscBuildArgs({ tsconfigPath: 'tsconfig.app.json', root: tmp }, link),
+    ).toEqual(['--noEmit', '-p', path.join('..', '..', 'tsconfig.app.json')])
+    expect(
+      getTscBuildArgs(
+        { root: tmp, tsconfigPath: path.join('sub', 'nested', 'missing.json') },
+        link,
+      ),
+    ).toEqual([
+      '--noEmit',
+      '-p',
+      path.join('..', '..', 'sub', 'nested', 'missing.json'),
+    ])
+    expect(
+      getTscBuildArgs(
+        { root: tmp, tsconfigPath: 'tsconfig.app.json' },
+        path.join(link, 'missing-cwd', 'nested'),
+      ),
+    ).toEqual([
+      '--noEmit',
+      '-p',
+      path.join('..', '..', '..', '..', 'tsconfig.app.json'),
+    ])
+  })
+
+  it('preserves a symlinked config directory without dereferencing it', () => {
+    const sharedConfig = path.join(tmp, 'shared', 'config')
+    fs.mkdirSync(sharedConfig, { recursive: true })
+    fs.writeFileSync(path.join(sharedConfig, 'tsconfig.json'), '{}')
+    fs.symlinkSync(sharedConfig, path.join(tmp, 'config'), 'junction')
+
+    expect(
+      getTscBuildArgs(
+        { tsconfigPath: path.join('config', 'tsconfig.json') },
+        tmp,
+      ),
+    ).toEqual(['--noEmit', '-p', path.join('config', 'tsconfig.json')])
+    expect(
+      getTscBuildArgs(
+        { root: tmp, tsconfigPath: path.join('config', 'tsconfig.json') },
+        src,
+      ),
+    ).toEqual(['--noEmit', '-p', path.join('..', 'config', 'tsconfig.json')])
+  })
+
+  it('uses `.` when the resolved project path equals cwd', () => {
+    expect(getTscBuildArgs({ tsconfigPath: '.' }, src)).toEqual([
+      '--noEmit',
+      '-p',
+      '.',
+    ])
+    expect(
+      getTscBuildArgs({ tsconfigPath: '.', buildMode: true }, src),
+    ).toEqual(['-b', '.'])
+  })
+
   it('passes through a tsconfigPath that does not exist', () => {
     expect(getTscBuildArgs({ tsconfigPath: 'missing.json' }, src)).toEqual([
       '--noEmit',
       '-p',
       'missing.json',
     ])
+    expect(
+      getTscBuildArgs(
+        { tsconfigPath: 'missing.json' },
+        path.join(tmp, 'missing-cwd'),
+      ),
+    ).toEqual(['--noEmit', '-p', 'missing.json'])
   })
 })
