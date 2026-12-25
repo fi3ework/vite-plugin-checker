@@ -4,6 +4,7 @@ import {
   createFrame,
   createSnippet,
   lineColLocToBabelLoc,
+  offsetRangeToBabelLocation,
   tsLikeLocToBabelLoc,
 } from '../src/codeFrame'
 import { setTerminalColors } from '../src/colors'
@@ -99,5 +100,78 @@ describe('code frame', () => {
       start: { line: 1, column: 2 },
       end: { line: 3, column: 4 },
     })
+  })
+
+  it('treats CRLF and unicode line separators as single line breaks in offsetRangeToBabelLocation', () => {
+    const source = 'foo\r\nbar\r\nbaz'
+
+    const locOnLf = offsetRangeToBabelLocation(source, 4, 3)
+    expect(locOnLf).toEqual({
+      start: { line: 1, column: 4 },
+      end: { line: 2, column: 3 },
+    })
+    expect(() => createFrame(source, locOnLf)).not.toThrow()
+
+    expect(offsetRangeToBabelLocation(source, 4, 0)).toEqual({
+      start: { line: 1, column: 4 },
+      end: { line: 1, column: 4 },
+    })
+
+    const multiLoc = offsetRangeToBabelLocation(source, 1, 6)
+    expect(multiLoc).toEqual({
+      start: { line: 1, column: 2 },
+      end: { line: 2, column: 3 },
+    })
+    expect(() => createFrame(source, multiLoc)).not.toThrow()
+
+    expect(offsetRangeToBabelLocation('a\rb\u2028c\u2029d', 6, 1)).toEqual({
+      start: { line: 4, column: 1 },
+      end: { line: 4, column: 2 },
+    })
+  })
+
+  it('clamps out-of-bounds and negative offsets in offsetRangeToBabelLocation', () => {
+    const source = 'abc\r\ndef'
+    const loc = offsetRangeToBabelLocation(source, 50, 10)
+    expect(loc).toEqual({
+      start: { line: 2, column: 4 },
+      end: { line: 2, column: 4 },
+    })
+    expect(() => createFrame(source, loc)).not.toThrow()
+
+    expect(offsetRangeToBabelLocation('abcdef', -2, 5)).toEqual({
+      start: { line: 1, column: 1 },
+      end: { line: 1, column: 4 },
+    })
+    expect(offsetRangeToBabelLocation('', 5, 3)).toEqual({
+      start: { line: 1, column: 1 },
+      end: { line: 1, column: 1 },
+    })
+  })
+
+  it('converts UTF-8 byte offsets with multi-byte characters, emojis, and unicode line breaks', () => {
+    const source = '\uFEFF// åäö\r\nconst a = "🚀"\u2028!!x'
+    const target = '!!x'
+    const byteOffset = Buffer.byteLength(
+      source.slice(0, source.indexOf(target)),
+      'utf8',
+    )
+    const loc = offsetRangeToBabelLocation(
+      source,
+      byteOffset,
+      Buffer.byteLength(target, 'utf8'),
+      'utf8',
+    )
+    expect(loc).toEqual({
+      start: { line: 3, column: 1 },
+      end: { line: 3, column: 4 },
+    })
+    expect(() => createFrame(source, loc)).not.toThrow()
+  })
+
+  it('keeps snippet lines aligned on LF/CRLF when lines contain unicode separators', () => {
+    const code = '/* a\u2028b */\na {\n  colr: red;\n}\n'
+    const snippet = createSnippet(code, { start: { line: 3, column: 3 } })!
+    expect(snippet.lines[3 - snippet.start]).toBe('  colr: red;')
   })
 })

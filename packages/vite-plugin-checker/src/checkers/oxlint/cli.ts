@@ -136,8 +136,14 @@ function buildDiagnostics(entries: Entry[], sources: Map<string, string>) {
       source,
       entry.span.offset,
       entry.span.length,
+      'utf8',
     )
-    const codeFrame = createFrame(source, loc)
+    let codeFrame: string
+    try {
+      codeFrame = createFrame(source, loc)
+    } catch {
+      codeFrame = ''
+    }
 
     return [
       {

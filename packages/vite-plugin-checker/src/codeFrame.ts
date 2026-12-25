@@ -100,45 +100,60 @@ export function lineColLocToBabelLoc(d: {
 }
 
 /**
- * Convert a [startOffset, length] range into a Babel-compatible SourceLocation.
- * - Lines/columns are 1-based.
- * - Offsets and length are clamped to source bounds.
- * - Single-pass up to the end offset, minimal allocations.
+ * Convert an [offset, length] range into a 1-based SourceLocation.
+ * Set `encoding` to `'utf8'` when `offset` and `length` are UTF-8 byte counts.
  */
 export function offsetRangeToBabelLocation(
   source: string,
   offset: number,
   length: number,
+  encoding: 'utf16' | 'utf8' = 'utf16',
 ): SourceLocation {
-  const defaultPos = { line: 1, column: 1 }
-
-  if (!source || source.length === 0) {
-    return { start: { ...defaultPos }, end: { ...defaultPos } }
-  }
-
-  const startIndex = offset
-  const endIndex = offset + length
+  const isUtf8 = encoding === 'utf8'
+  const startOffset = Math.max(0, offset)
+  const endOffset = Math.max(startOffset, offset + length)
 
   let line = 1
   let column = 1
+  let pos = 0
+  let start: { line: number; column: number } | undefined
 
-  let start: { line: number; column: number } | null = null
-
-  for (let i = 0; i < endIndex; i++) {
-    if (i === startIndex) {
+  for (let i = 0; i < source.length && pos < endOffset; ) {
+    if (start === undefined && pos >= startOffset) {
       start = { line, column }
     }
-    // '\n' charCode is 10
-    if (source[i] === '\n') {
+    const ch = source[i]!
+    if (ch === '\r' && source[i + 1] === '\n') {
+      if (start === undefined && pos + 1 >= startOffset) {
+        start = { line, column }
+      }
+      if (pos + 1 >= endOffset) break
+      i += 2
+      pos += 2
       line++
       column = 1
+    } else if (
+      ch === '\n' ||
+      ch === '\r' ||
+      ch === '\u2028' ||
+      ch === '\u2029'
+    ) {
+      pos += isUtf8 && ch.charCodeAt(0) > 0x7f ? 3 : 1
+      i++
+      line++
+      column = 1
+    } else if (isUtf8) {
+      const cp = source.codePointAt(i)!
+      const units = cp > 0xffff ? 2 : 1
+      pos += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4
+      i += units
+      column += units
     } else {
+      pos++
+      i++
       column++
     }
   }
 
-  start ??= { line, column }
-  const end = { line, column }
-
-  return { start, end }
+  return { start: start ?? { line, column }, end: { line, column } }
 }
