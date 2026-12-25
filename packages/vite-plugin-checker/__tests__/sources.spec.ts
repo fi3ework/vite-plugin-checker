@@ -5,28 +5,41 @@ import { describe, expect, it } from 'vitest'
 import { normalizePath } from '../src/sources'
 
 describe('normalizePath', () => {
-  it('resolves relative paths against cwd', () => {
-    const cwd = path.resolve('project')
-    expect(normalizePath('src/a.js', cwd)).toBe(path.join(cwd, 'src', 'a.js'))
+  const cwd = path.resolve('cwd')
+  const project = path.resolve('project')
+
+  it('returns empty paths unchanged', () => {
+    expect(normalizePath('', cwd)).toBe('')
   })
 
-  it('converts file:// URLs to paths', () => {
-    const file = path.resolve('project', 'index.js')
-    expect(normalizePath(pathToFileURL(file).href, process.cwd())).toBe(file)
+  it('resolves relative paths and normalizes absolute paths without decoding', () => {
+    expect(normalizePath('src/a%20b.js', cwd)).toBe(
+      path.join(cwd, 'src', 'a%20b.js'),
+    )
+    expect(normalizePath(`${project}/src/./a.js`, cwd)).toBe(
+      path.join(project, 'src', 'a.js'),
+    )
   })
 
-  it('decodes percent-encoded file:// URLs', () => {
-    const file = path.resolve('project', 'ž x.js')
-    const url = pathToFileURL(file).href
-    expect(url).toContain('%')
-    expect(normalizePath(url, process.cwd())).toBe(file)
+  it.each(['index.js', 'ž x.js', 'a#b%c.js'])(
+    'converts file:// URL for %s',
+    (name) => {
+      const file = path.join(project, name)
+      expect(normalizePath(pathToFileURL(file).href, cwd)).toBe(file)
+    },
+  )
+
+  it('falls back to resolving malformed file:// URLs without throwing', () => {
+    expect(normalizePath('file:///bad%ZZ.js', cwd)).toBe(
+      path.resolve(cwd, 'file:///bad%ZZ.js'),
+    )
   })
 
   it.runIf(process.platform === 'win32')(
     'keeps the drive letter of Windows file:// URLs',
     () => {
-      expect(normalizePath('file:///C:/project/index.js', 'C:\\cwd')).toBe(
-        'C:\\project\\index.js',
+      expect(normalizePath('file:///C:/project/%C5%BE%20x.js', 'D:\\cwd')).toBe(
+        'C:\\project\\ž x.js',
       )
     },
   )
