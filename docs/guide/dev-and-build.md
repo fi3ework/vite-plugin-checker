@@ -52,6 +52,17 @@ A few consequences of using the CLI exit code:
 - **To hide warnings** from build output, pass the linter's own flag, such as `--quiet` for [ESLint](/checkers/eslint#hide-warnings-in-build-mode) and [oxlint](/checkers/oxlint#hide-warnings).
 - **In `vite build --watch`**, a failing check is reported but doesn't exit the process.
 
+### Report errors without failing the build
+
+To print diagnostics during `vite build` without failing the build on checker errors, set `enableBuild: 'warn'`:
+
+```ts
+checker({
+  enableBuild: 'warn',
+  typescript: true,
+})
+```
+
 ### Skip checks during build
 
 If you already run type checks and linters as separate CI steps, set `enableBuild: false` to run the checkers only in dev mode:

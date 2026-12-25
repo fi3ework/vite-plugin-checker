@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   OVERLAY_ENTRY_PATH,
@@ -209,13 +209,26 @@ describe('devtools', () => {
 })
 
 describe('build mode', () => {
+  let exitSpy: ReturnType<typeof vi.spyOn>
+
   beforeEach(() => {
     execMock.mockReset()
     execMock.mockResolvedValue({ exitCode: 0 })
     buildBinMock.mockClear()
+    exitSpy = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as never)
   })
 
-  async function runBuild(userConfig: UserPluginConfig, viteRoot: string) {
+  afterEach(() => {
+    exitSpy.mockRestore()
+  })
+
+  async function startBuild(
+    userConfig: UserPluginConfig,
+    viteRoot = '/project',
+    watch = false,
+  ) {
     const plugin = checker(userConfig) as any
     await plugin.config({}, { command: 'build', mode: 'production' })
     plugin.configResolved({
@@ -225,9 +238,18 @@ describe('build mode', () => {
       isProduction: true,
       logger: {},
       server: {},
-      build: { watch: null },
+      build: { watch: watch ? {} : null },
     })
     plugin.buildStart()
+    return plugin
+  }
+
+  async function runBuild(
+    userConfig: UserPluginConfig,
+    viteRoot = '/project',
+    watch = false,
+  ) {
+    const plugin = await startBuild(userConfig, viteRoot, watch)
     await plugin.buildEnd()
   }
 
@@ -267,6 +289,64 @@ describe('build mode', () => {
       path.join(path.parse(process.cwd()).root, 'node_modules', '.bin'),
     )
     expect(env[key].endsWith(process.env[key]!)).toBe(true)
+  })
+
+  it.each([
+    ['default', undefined, true, 2],
+    ['true', true, true, 2],
+    ['warn', 'warn', true, undefined],
+    ['false', false, false, undefined],
+  ] as const)(
+    'handles checker failure when enableBuild is %s',
+    async (_, enableBuild, spawns, expectedExitCode) => {
+      execMock.mockResolvedValue({ exitCode: 2 })
+
+      await runBuild({ typescript: true, enableBuild })
+
+      expect(execMock).toHaveBeenCalledTimes(spawns ? 1 : 0)
+      if (spawns) {
+        expect(execMock).toHaveBeenCalledWith('tsc', ['--noEmit'], {
+          nodeOptions: expect.objectContaining({ stdio: 'inherit' }),
+        })
+      }
+      if (expectedExitCode !== undefined) {
+        expect(exitSpy).toHaveBeenCalledWith(expectedExitCode)
+      } else {
+        expect(exitSpy).not.toHaveBeenCalled()
+      }
+    },
+  )
+
+  it('does not exit on checker failure in build watch mode', async () => {
+    execMock.mockResolvedValue({ exitCode: 2 })
+
+    await runBuild({ typescript: true }, '/project', true)
+
+    expect(execMock).toHaveBeenCalledOnce()
+    expect(exitSpy).not.toHaveBeenCalled()
+  })
+
+  it('waits for checkers to finish in buildEnd when enableBuild is warn', async () => {
+    let resolveExec!: (value: { exitCode: number }) => void
+    execMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveExec = resolve
+      }),
+    )
+
+    const plugin = await startBuild({ typescript: true, enableBuild: 'warn' })
+    let finished = false
+    const endPromise = plugin.buildEnd().then(() => {
+      finished = true
+    })
+
+    await Promise.resolve()
+    expect(finished).toBe(false)
+
+    resolveExec({ exitCode: 2 })
+    await endPromise
+    expect(finished).toBe(true)
+    expect(exitSpy).not.toHaveBeenCalled()
   })
 })
 
