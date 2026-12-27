@@ -38,7 +38,15 @@ export type TscConfig =
    * - set to `true` to enable type checking with default configuration
    * - set to `false` to disable type checking, you can also remove `config.typescript` directly
    */
-  boolean | Partial<TsConfigOptions>
+  | boolean
+  | (Partial<TsConfigOptions> & {
+      /**
+       * Pass `--runExternalCode` to tsc for TypeScript 7.1+ content mappers.
+       * Only enable this for mappers you trust.
+       * @default false
+       */
+      runExternalCode?: boolean
+    })
 
 /** vue-tsc checker configuration */
 export type VueTscConfig =
