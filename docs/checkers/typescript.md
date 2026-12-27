@@ -68,11 +68,16 @@ checker({
 
 The checker has experimental support for TypeScript 7 (the native Go port). When the installed `typescript` package is version 7, dev mode runs `tsc --watch` as a child process instead of using the watch API.
 
+If your tsconfig uses `contentMappers`, set `checker({ typescript: { runExternalCode: true } })` to pass `--runExternalCode` to `tsc`. Enable this only if you trust the configured mappers, since they can execute code during compilation.
+
+This flag requires TypeScript 7.1 or later. Make sure both the compiler used in dev and the project's installed `tsc` used by `vite build` support it.
+
 ## Options
 
-| Option           | Type      | Default                                                | Description                                                                                                                                          |
-| ---------------- | --------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `root`           | `string`  | [Shared `root`](/reference/shared-options#root)        | Directory to resolve `tsconfigPath` from.                                                                                                            |
-| `tsconfigPath`   | `string`  | `'tsconfig.json'`                                      | Path to the tsconfig file, relative to `root`.                                                                                                       |
-| `buildMode`      | `boolean` | `true` for solution-style tsconfigs, otherwise `false` | Run `tsc` with `--build`. See [Project references](#project-references).                                                                             |
-| `typescriptPath` | `string`  | `'typescript'`                                         | Module specifier or absolute path of the `typescript` package to use in dev mode. Build mode always runs the `tsc` binary installed in your project. |
+| Option            | Type      | Default                                                | Description                                                                                                                                          |
+| ----------------- | --------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `root`            | `string`  | [Shared `root`](/reference/shared-options#root)        | Directory to resolve `tsconfigPath` from.                                                                                                            |
+| `tsconfigPath`    | `string`  | `'tsconfig.json'`                                      | Path to the tsconfig file, relative to `root`.                                                                                                       |
+| `buildMode`       | `boolean` | `true` for solution-style tsconfigs, otherwise `false` | Run `tsc` with `--build`. See [Project references](#project-references).                                                                             |
+| `typescriptPath`  | `string`  | `'typescript'`                                         | Module specifier or absolute path of the `typescript` package to use in dev mode. Build mode always runs the `tsc` binary installed in your project. |
+| `runExternalCode` | `boolean` | `false`                                                | Pass `--runExternalCode` to `tsc` for trusted [TypeScript 7.1+ content mappers](#typescript-7).                                                      |

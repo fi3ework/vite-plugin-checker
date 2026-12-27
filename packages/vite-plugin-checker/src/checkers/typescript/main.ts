@@ -18,7 +18,11 @@ import {
   reportStatus,
   wrapCheckerSummary,
 } from '../../logger.js'
-import { type CreateDiagnostic, DiagnosticLevel } from '../../types.js'
+import {
+  type CreateDiagnostic,
+  DiagnosticLevel,
+  type TscConfig,
+} from '../../types.js'
 import {
   forceNoEmitOnSolutionBuilderHost,
   getTscBuildArgs,
@@ -27,6 +31,12 @@ import {
 
 const __filename = fileURLToPath(import.meta.url)
 let createServeAndBuild: any
+
+function externalCodeArgs(config: TscConfig | undefined) {
+  return typeof config === 'object' && config?.runExternalCode === true
+    ? ['--runExternalCode']
+    : []
+}
 
 const createDiagnostic: CreateDiagnostic<'typescript'> = (pluginConfig) => {
   let terminal = true
@@ -92,6 +102,7 @@ const createDiagnostic: CreateDiagnostic<'typescript'> = (pluginConfig) => {
           '--watch',
           '--pretty',
           'false',
+          ...externalCodeArgs(pluginConfig.typescript),
         ]
         // In build mode the project path is a positional argument to `-b`;
         // `tsc -b -p <path>` is rejected. Non-build mode uses `-p`.
@@ -397,10 +408,13 @@ export class TscChecker extends Checker<'typescript'> {
       build: {
         buildBin: (config, { root }) => [
           'tsc',
-          getTscBuildArgs(
-            typeof config.typescript === 'object' ? config.typescript : {},
-            root,
-          ),
+          [
+            ...getTscBuildArgs(
+              typeof config.typescript === 'object' ? config.typescript : {},
+              root,
+            ),
+            ...externalCodeArgs(config.typescript),
+          ],
         ],
       },
       createDiagnostic,
