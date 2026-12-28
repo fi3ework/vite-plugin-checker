@@ -254,15 +254,15 @@ const createDiagnostic: CreateDiagnostic<'typescript'> = (pluginConfig) => {
           'tsc was spawned without pipes for its output',
         )
 
-        tscProcess.stdout.on('data', (chunk: Buffer) => {
-          stdoutBuffer += chunk.toString()
+        tscProcess.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+          stdoutBuffer += chunk
           const lines = stdoutBuffer.split('\n')
           stdoutBuffer = lines.pop() ?? ''
           for (const rawLine of lines) handleLine(rawLine)
         })
 
-        tscProcess.stderr.on('data', (chunk: Buffer) => {
-          consoleLog(colorize('red', chunk.toString()), 'error')
+        tscProcess.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+          consoleLog(colorize('red', chunk), 'error')
         })
 
         tscProcess.on('error', (err: Error) => {
