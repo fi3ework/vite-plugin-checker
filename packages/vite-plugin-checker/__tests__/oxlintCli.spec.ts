@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import * as runCommandMod from '../src/checkers/_shared/runCommand'
-import { runOxlint } from '../src/checkers/oxlint/cli'
+import { getOxlintCommand, runOxlint } from '../src/checkers/oxlint/cli'
 import * as codeFrameMod from '../src/codeFrame'
 import * as sourcesMod from '../src/sources'
 
@@ -117,5 +117,23 @@ describe('runOxlint', () => {
       end: { line: 2, column: 8 },
     })
     expect(diagnostics[1]?.stripedCodeFrame).toContain('if (!!z) { yy(); }')
+  })
+})
+
+describe('getOxlintCommand', () => {
+  it.each([
+    'oxlint --format unix src',
+    'oxlint --format=unix src',
+    'oxlint -f unix src',
+    'oxlint -f=unix src',
+  ])('replaces the format flag in "%s"', (lintCommand) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    expect(getOxlintCommand(lintCommand)).toEqual([
+      'oxlint',
+      '--format',
+      'json',
+      'src',
+    ])
   })
 })

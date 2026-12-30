@@ -17,6 +17,8 @@ const severityMap = {
   info: DiagnosticLevel.Suggestion,
 } as const
 
+const FORMAT_FLAG_RE = /^(?:--format|-f)(?:=|$)/
+
 export function mapSeverity(s: string): DiagnosticLevel {
   return severityMap[s as keyof typeof severityMap] ?? DiagnosticLevel.Error
 }
@@ -24,7 +26,7 @@ export function mapSeverity(s: string): DiagnosticLevel {
 export function getOxlintCommand(command: string) {
   const parsed = parseArgsStringToArgv(command)
 
-  const index = parsed.findIndex((p) => p === '--format' || p === '-f')
+  const index = parsed.findIndex((p) => FORMAT_FLAG_RE.test(p))
   if (index === -1) {
     parsed.push('--format', 'json')
   } else {
@@ -36,7 +38,8 @@ export function getOxlintCommand(command: string) {
       'warn',
     )
 
-    parsed.splice(index, 2, '--format', 'json')
+    const length = parsed[index]!.includes('=') ? 1 : 2
+    parsed.splice(index, length, '--format', 'json')
   }
 
   return parsed
