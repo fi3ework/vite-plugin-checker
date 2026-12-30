@@ -1,6 +1,14 @@
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 
 import {
   OVERLAY_ENTRY_PATH,
@@ -314,6 +322,25 @@ describe('build mode', () => {
       } else {
         expect(exitSpy).not.toHaveBeenCalled()
       }
+    },
+  )
+
+  it.each([
+    ['a signal', 'SIGKILL', 'tsc: terminated by SIGKILL'],
+    ['an unknown reason', null, 'tsc: terminated without an exit code'],
+  ] as const)(
+    'fails the build when a checker is terminated by %s',
+    async (_, signalCode, message) => {
+      const errorSpy = vi.spyOn(console, 'error').mockReturnValue()
+      onTestFinished(() => errorSpy.mockRestore())
+      execMock.mockReturnValue(
+        Object.assign(Promise.resolve({ exitCode: undefined }), { signalCode }),
+      )
+
+      await runBuild({ typescript: true })
+
+      expect(exitSpy).toHaveBeenCalledWith(1)
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(message))
     },
   )
 

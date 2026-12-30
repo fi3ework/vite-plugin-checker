@@ -531,10 +531,19 @@ async function spawnChecker(
 
   try {
     // No shell, so an argument containing a space stays one argument.
-    const { exitCode } = await x(command, args, {
+    const proc = x(command, args, {
       nodeOptions: { cwd, stdio: 'inherit', env: localEnv },
     })
-    return exitCode ?? 0
+    const { exitCode } = await proc
+    if (exitCode !== undefined) return exitCode
+
+    // A process killed by a signal (e.g. out of memory) has no exit code.
+    // It did not finish checking, so it must not count as a success.
+    const reason = proc.signalCode
+      ? `terminated by ${proc.signalCode}`
+      : 'terminated without an exit code'
+    console.error(colorize('red', `${command}: ${reason}`))
+    return 1
   } catch (error) {
     const notFound = (error as NodeJS.ErrnoException).code === 'ENOENT'
     console.error(
